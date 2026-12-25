@@ -1,4 +1,5 @@
 name: Build APK
+
 on:
   push:
   workflow_dispatch:
@@ -10,177 +11,133 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: '17'
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-      - name: Create project
-        run: |
-          mkdir -p project/app/src/main/java/com/shafee/earphone
-          cd project
 
-          cat > settings.gradle <<'EOF'
+      - name: Create project files
+        run: |
+          mkdir -p app/src/main/java/com/example/usbdetector
+
+          cat > settings.gradle.kts <<'EOF'
           pluginManagement {
               repositories { google(); mavenCentral(); gradlePluginPortal() }
           }
           dependencyResolutionManagement {
               repositories { google(); mavenCentral() }
           }
-          include ':app'
+          rootProject.name = "UsbEarphoneDetector"
+          include(":app")
           EOF
 
-          cat > build.gradle <<'EOF'
+          cat > build.gradle.kts <<'EOF'
           plugins {
-              id 'com.android.application' version '8.5.2' apply false
-              id 'org.jetbrains.kotlin.android' version '1.9.24' apply false
+              id("com.android.application") version "8.5.2" apply false
+              id("org.jetbrains.kotlin.android") version "1.9.24" apply false
           }
           EOF
 
-          cat > app/build.gradle <<'EOF'
+          cat > app/build.gradle.kts <<'EOF'
           plugins {
-              id 'com.android.application'
-              id 'org.jetbrains.kotlin.android'
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
           }
           android {
-              namespace 'com.shafee.earphone'
-              compileSdk 34
+              namespace = "com.example.usbdetector"
+              compileSdk = 34
               defaultConfig {
-                  applicationId 'com.shafee.earphone'
-                  minSdk 26
-                  targetSdk 34
-                  versionCode 1
-                  versionName '1.0'
+                  applicationId = "com.example.usbdetector"
+                  minSdk = 26
+                  targetSdk = 34
+                  versionCode = 1
+                  versionName = "1.0"
               }
               compileOptions {
-                  sourceCompatibility JavaVersion.VERSION_17
-                  targetCompatibility JavaVersion.VERSION_17
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
               }
-              kotlinOptions { jvmTarget = '17' }
+              kotlinOptions { jvmTarget = "17" }
           }
           EOF
 
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-              <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
-              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
-              <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
               <application
                   android:label="USB Earphone Detector"
                   android:theme="@android:style/Theme.Material.Light">
                   <activity android:name=".MainActivity" android:exported="true">
                       <intent-filter>
-                          <action android:name="android.intent.action.MAIN"/>
-                          <category android:name="android.intent.category.LAUNCHER"/>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
                       </intent-filter>
                   </activity>
-                  <service
-                      android:name=".MonitorService"
-                      android:exported="false"
-                      android:foregroundServiceType="specialUse">
-                      <property
-                          android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                          android:value="Monitors earphone connection"/>
-                  </service>
               </application>
           </manifest>
           EOF
 
-          cat > app/src/main/java/com/shafee/earphone/App.kt <<'EOF'
-          package com.shafee.earphone
+          cat > app/src/main/java/com/example/usbdetector/MainActivity.kt <<'EOF'
+          package com.example.usbdetector
 
-          import android.app.*
-          import android.content.Intent
-          import android.content.pm.ServiceInfo
-          import android.media.*
-          import android.os.*
+          import android.app.Activity
+          import android.media.AudioDeviceCallback
+          import android.media.AudioDeviceInfo
+          import android.media.AudioManager
+          import android.os.Bundle
           import android.view.Gravity
           import android.widget.TextView
 
-          fun status(am: AudioManager): String {
-              val connected = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
-                  it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
-                  it.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
-                  it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
-                  it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
-              }
-              val text = if (connected) "Earphones connected" else "No earphones connected"
-              val types = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type }
-              return "$text\nDetected types: $types"
-          }
-
-          fun watch(onChange: () -> Unit) = object : AudioDeviceCallback() {
-              override fun onAudioDevicesAdded(d: Array<out AudioDeviceInfo>) = onChange()
-              override fun onAudioDevicesRemoved(d: Array<out AudioDeviceInfo>) = onChange()
-          }
-
           class MainActivity : Activity() {
-              private lateinit var am: AudioManager
-              private lateinit var callback: AudioDeviceCallback
+              private lateinit var status: TextView
+              private lateinit var audio: AudioManager
+
+              private val types = setOf(
+                  AudioDeviceInfo.TYPE_USB_HEADSET,
+                  AudioDeviceInfo.TYPE_USB_DEVICE,
+                  AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                  AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+              )
+
+              private val callback = object : AudioDeviceCallback() {
+                  override fun onAudioDevicesAdded(d: Array<out AudioDeviceInfo>) = refresh()
+                  override fun onAudioDevicesRemoved(d: Array<out AudioDeviceInfo>) = refresh()
+              }
 
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
-                  am = getSystemService(AUDIO_SERVICE) as AudioManager
-                  val text = TextView(this).apply {
+                  status = TextView(this).apply {
                       textSize = 22f
                       gravity = Gravity.CENTER
                   }
-                  setContentView(text)
-                  callback = watch { text.text = status(am) }
-                  am.registerAudioDeviceCallback(callback, null)
-                  text.text = status(am)
-
-                  if (Build.VERSION.SDK_INT >= 33) {
-                      requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
-                  }
-                  startForegroundService(Intent(this, MonitorService::class.java))
+                  setContentView(status)
+                  audio = getSystemService(AUDIO_SERVICE) as AudioManager
               }
 
-              override fun onDestroy() {
-                  am.unregisterAudioDeviceCallback(callback)
-                  super.onDestroy()
-              }
-          }
-
-          class MonitorService : Service() {
-              private lateinit var am: AudioManager
-              private lateinit var callback: AudioDeviceCallback
-
-              private fun note(): Notification =
-                  Notification.Builder(this, "monitor")
-                      .setSmallIcon(android.R.drawable.stat_sys_headset)
-                      .setContentTitle("USB Earphone Detector")
-                      .setContentText(status(am))
-                      .setOngoing(true)
-                      .build()
-
-              override fun onCreate() {
-                  super.onCreate()
-                  am = getSystemService(AUDIO_SERVICE) as AudioManager
-                  val nm = getSystemService(NotificationManager::class.java)
-                  nm.createNotificationChannel(NotificationChannel(
-                      "monitor", "Earphone monitor", NotificationManager.IMPORTANCE_LOW))
-                  if (Build.VERSION.SDK_INT >= 34) {
-                      startForeground(1, note(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-                  } else {
-                      startForeground(1, note())
-                  }
-                  callback = watch { nm.notify(1, note()) }
-                  am.registerAudioDeviceCallback(callback, null)
+              override fun onStart() {
+                  super.onStart()
+                  audio.registerAudioDeviceCallback(callback, null)
+                  refresh()
               }
 
-              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
-
-              override fun onDestroy() {
-                  am.unregisterAudioDeviceCallback(callback)
-                  super.onDestroy()
+              override fun onStop() {
+                  audio.unregisterAudioDeviceCallback(callback)
+                  super.onStop()
               }
 
-              override fun onBind(intent: Intent?): IBinder? = null
+              private fun refresh() {
+                  val found = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                      .any { it.type in types }
+                  status.text =
+                      if (found) "Earphones connected" else "No earphones connected"
+              }
           }
           EOF
+
       - name: Build
-        run: gradle -p project assembleDebug
+        run: gradle assembleDebug --no-daemon
+
       - uses: actions/upload-artifact@v4
         with:
-          name: earphone-detector-apk
-          path: project/app/build/outputs/apk/debug/app-debug.apk
+          name: usb-earphone-detector
+          path: app/build/outputs/apk/debug/app-debug.apk
