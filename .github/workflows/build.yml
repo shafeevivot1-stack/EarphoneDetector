@@ -84,7 +84,12 @@ jobs:
           import android.media.AudioDeviceCallback
           import android.media.AudioDeviceInfo
           import android.media.AudioManager
+          import android.hardware.usb.UsbManager
           import android.os.Bundle
+          import android.content.Intent
+          import android.provider.Settings
+          import android.widget.Button
+          import android.widget.LinearLayout
           import android.view.Gravity
           import android.widget.TextView
 
@@ -110,7 +115,19 @@ jobs:
                       textSize = 22f
                       gravity = Gravity.CENTER
                   }
-                  setContentView(status)
+                  status.setOnClickListener { refresh() }
+                  val button = Button(this).apply {
+                      text = "Open Settings"
+                      setOnClickListener {
+                          startActivity(Intent(Settings.ACTION_SETTINGS))
+                      }
+                  }
+                  val layout = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      addView(status, LinearLayout.LayoutParams(-1, 0, 1f))
+                      addView(button)
+                  }
+                  setContentView(layout)
                   audio = getSystemService(AUDIO_SERVICE) as AudioManager
               }
 
@@ -128,8 +145,15 @@ jobs:
               private fun refresh() {
                   val found = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
                       .any { it.type in types }
-                  status.text =
+                  val outputs = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                      .joinToString("\n") { "type ${it.type}: ${it.productName}" }
+                  val usb = (getSystemService(USB_SERVICE) as UsbManager)
+                      .deviceList.values
+                      .joinToString("\n") { it.productName ?: it.deviceName }
+                  val title =
                       if (found) "Earphones connected" else "No earphones connected"
+                  status.text =
+                      "$title\n\nAudio outputs:\n$outputs\n\nUSB devices:\n${usb.ifEmpty { "none" }}\n\nTap to refresh"
               }
           }
           EOF
