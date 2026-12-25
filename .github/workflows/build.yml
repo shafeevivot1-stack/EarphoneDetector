@@ -103,7 +103,9 @@ jobs:
                   it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
                   it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
               }
-              return if (connected) "Earphones connected" else "No earphones connected"
+              val text = if (connected) "Earphones connected" else "No earphones connected"
+              val types = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type }
+              return "$text\nDetected types: $types"
           }
 
           fun watch(onChange: () -> Unit) = object : AudioDeviceCallback() {
